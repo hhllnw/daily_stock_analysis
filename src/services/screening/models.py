@@ -11,6 +11,8 @@ from datetime import datetime
 @dataclass
 class HardFilterConfig:
     exclude_st: bool = True
+    exclude_star_market: bool = False
+    exclude_bse_market: bool = False
     price_min: float | None = None
     price_max: float | None = None
     amount_min: float | None = None
@@ -48,6 +50,16 @@ class HardFilterConfig:
     max_drawdown_20d_pct_max: float | None = None
     atr_20_pct_min: float | None = None
     atr_20_pct_max: float | None = None
+    drawdown_2y_pct_max: float | None = None
+    days_since_high_min: int | None = None
+    ma20_slope_20d_pct_min: float | None = None
+    volume_ratio_60_250_max: float | None = None
+    down_pressure_decay_min_conditions: int | None = None
+    down_drawdown_min_pct: float | None = None
+    down_days_since_high_min: int | None = None
+    down_ma20_slope_min_pct: float | None = None
+    down_mom_decay_ratio: float | None = None
+    history_days_min: int | None = None
 
 
 @dataclass
@@ -64,6 +76,8 @@ class ScreeningConfig:
     event_profile: dict[str, Any] = field(default_factory=dict)
     ranking_hints: str = ""
     max_output: int = 5
+    daily_lookback_days: int | None = None
+    daily_enrich_max_candidates: int | None = None
 
 
 @dataclass
@@ -159,6 +173,12 @@ class Pick:
     volatility_20d_pct: float | None = None
     max_drawdown_20d_pct: float | None = None
     atr_20_pct: float | None = None
+    drawdown_2y_pct: float | None = None
+    days_since_high: int | None = None
+    ma20_slope_20d_pct: float | None = None
+    volume_ratio_60_250: float | None = None
+    mom20_pct: float | None = None
+    mom60_pct: float | None = None
     daily_quality_score: float | None = None
     daily_quality_flags: str = ""
     daily_source: str = ""

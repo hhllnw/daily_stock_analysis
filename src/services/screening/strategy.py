@@ -45,6 +45,8 @@ _SCREENING_KEYS = {
     "event_profile",
     "ranking_hints",
     "max_output",
+    "daily_lookback_days",
+    "daily_enrich_max_candidates",
 }
 _HARD_FILTER_KEYS = set(HardFilterConfig.__dataclass_fields__.keys())
 _SCORING_PROFILE_KEYS = {
@@ -238,8 +240,11 @@ def load_strategy(filepath: Path) -> Strategy:
         ),
         ranking_hints=screening_data.get("ranking_hints", ""),
         max_output=screening_data.get("max_output", 5),
+        daily_lookback_days=_optional_positive_int(screening_data, "daily_lookback_days", filepath),
+        daily_enrich_max_candidates=_optional_positive_int(
+            screening_data, "daily_enrich_max_candidates", filepath
+        ),
     )
-
     from src.services.screening.scorer import normalized_factor_weights
 
     normalized_factor_weights(screening)
@@ -255,6 +260,16 @@ def load_strategy(filepath: Path) -> Strategy:
         style=_strategy_style(data, filepath),
         screening=screening,
     )
+
+
+def _optional_positive_int(data: dict[str, Any], key: str, filepath: Path) -> int | None:
+    """Validate an optional positive strategy integer. Author: Codex, 2026-12-03."""
+    value = data.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"{key} in {filepath.name} must be a positive integer")
+    return value
 
 
 def load_all_strategies(strategies_dir: Path) -> dict[str, Strategy]:
@@ -810,6 +825,8 @@ def _required_snapshot_fields(filters_config: HardFilterConfig) -> list[str]:
     fields: list[str] = []
     if filters_config.exclude_st:
         fields.append("name")
+    if filters_config.exclude_star_market or filters_config.exclude_bse_market:
+        fields.append("code")
     if filters_config.amount_min is not None:
         fields.append("amount")
     if filters_config.price_min is not None or filters_config.price_max is not None:
@@ -870,6 +887,12 @@ def _required_daily_fields(filters_config: HardFilterConfig) -> list[str]:
             or filters_config.max_drawdown_20d_pct_max is not None,
         ),
         ("atr_20_pct", filters_config.atr_20_pct_min is not None or filters_config.atr_20_pct_max is not None),
+        ("drawdown_2y_pct", filters_config.drawdown_2y_pct_max is not None or filters_config.down_pressure_decay_min_conditions is not None),
+        ("days_since_high", filters_config.days_since_high_min is not None or filters_config.down_pressure_decay_min_conditions is not None),
+        ("ma20_slope_20d_pct", filters_config.ma20_slope_20d_pct_min is not None or filters_config.down_pressure_decay_min_conditions is not None),
+        ("volume_ratio_60_250", filters_config.volume_ratio_60_250_max is not None),
+        ("mom20_pct/mom60_pct", filters_config.down_pressure_decay_min_conditions is not None),
+        ("daily_data_points", filters_config.history_days_min is not None),
     ]
     return [field for field, enabled in checks if enabled]
 

@@ -63,6 +63,12 @@ _DAILY_FEATURE_DEFAULTS = {
     "volatility_20d_pct": pd.NA,
     "max_drawdown_20d_pct": pd.NA,
     "atr_20_pct": pd.NA,
+    "drawdown_2y_pct": pd.NA,
+    "days_since_high": pd.NA,
+    "ma20_slope_20d_pct": pd.NA,
+    "volume_ratio_60_250": pd.NA,
+    "mom20_pct": pd.NA,
+    "mom60_pct": pd.NA,
     "daily_quality_score": pd.NA,
     "daily_quality_flags": "",
     "daily_source": "",
@@ -1102,6 +1108,18 @@ def compute_daily_features(hist: pd.DataFrame) -> dict[str, object]:
     lookback_idx = max(0, len(close) - 61)
     base_close = float(close.iloc[lookback_idx])
     change_60d = (last_close / base_close - 1.0) * 100 if base_close > 0 else None
+    mom20 = _momentum_pct(close, 20)
+    high = pd.to_numeric(df["high"], errors="coerce").tail(500)
+    two_year_high = _last_float(high.cummax())
+    peak_position = _last_max_index(high)
+    drawdown_2y = (
+        (last_close / two_year_high - 1.0) * 100
+        if two_year_high is not None and two_year_high > 0
+        else None
+    )
+    days_since_high = len(high) - 1 - peak_position if peak_position is not None else None
+    ma20_slope = _ma20_slope_pct(ma20)
+    volume_ratio_60_250 = _volume_ratio_60_250(df)
 
     macd_status = _compute_macd_status(close)
     rsi_value = _compute_rsi(close)
@@ -1129,9 +1147,56 @@ def compute_daily_features(hist: pd.DataFrame) -> dict[str, object]:
         "rsi_status": rsi_status,
         "rsi14": None if rsi_value is None else round(float(rsi_value), 4),
         "signal_score": round(float(signal_score), 4),
+        "drawdown_2y_pct": _round_or_none(drawdown_2y),
+        "days_since_high": days_since_high,
+        "ma20_slope_20d_pct": _round_or_none(ma20_slope),
+        "volume_ratio_60_250": _round_or_none(volume_ratio_60_250),
+        "mom20_pct": _round_or_none(mom20),
+        "mom60_pct": _round_or_none(change_60d),
         **shape,
         **quality,
     }
+
+
+def _momentum_pct(close: pd.Series, window: int) -> float | None:
+    """Calculate a close-to-close return over trading bars. Author: Codex, 2026-12-03."""
+    if len(close) <= window:
+        return None
+    base = float(close.iloc[-window - 1])
+    return (float(close.iloc[-1]) / base - 1.0) * 100 if base > 0 else None
+
+
+def _last_max_index(values: pd.Series) -> int | None:
+    """Return the last position of the maximum value. Author: Codex, 2026-12-03."""
+    clean = pd.to_numeric(values, errors="coerce")
+    if clean.dropna().empty:
+        return None
+    peak = clean.max()
+    positions = [idx for idx, value in enumerate(clean.tolist()) if pd.notna(value) and value == peak]
+    return positions[-1] if positions else None
+
+
+def _ma20_slope_pct(ma20: pd.Series) -> float | None:
+    """Measure the 20-bar change in MA20 as a percentage. Author: Codex, 2026-12-03."""
+    if len(ma20) < 21:
+        return None
+    current = _last_float(ma20)
+    previous = _last_float(ma20.iloc[:-20])
+    if current is None or previous is None or previous <= 0:
+        return None
+    return (current / previous - 1.0) * 100
+
+
+def _volume_ratio_60_250(df: pd.DataFrame) -> float | None:
+    """Compare average volume over 60 and 250 trading bars. Author: Codex, 2026-12-03."""
+    if "volume" not in df.columns:
+        return None
+    volume = pd.to_numeric(df["volume"], errors="coerce").dropna()
+    if len(volume) < 250:
+        return None
+    mean_250 = float(volume.tail(250).mean())
+    mean_60 = float(volume.tail(60).mean())
+    return mean_60 / mean_250 if mean_250 > 0 else None
 
 
 def _normalize_daily_history(hist: pd.DataFrame) -> pd.DataFrame:

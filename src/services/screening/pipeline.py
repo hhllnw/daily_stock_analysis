@@ -144,7 +144,12 @@ def screen(
     )
     daily_needed = requires_daily_features(screening.hard_filters)
     daily_requested = config.daily_enrich_enabled if daily_enrich is None else daily_enrich
-    daily_limit = daily_enrich_max_candidates or config.daily_enrich_max_candidates
+    daily_limit = (
+        daily_enrich_max_candidates
+        or screening.daily_enrich_max_candidates
+        or config.daily_enrich_max_candidates
+    )
+    daily_lookback_days = screening.daily_lookback_days or config.daily_lookback_days
     snapshot_filters = without_daily_filters(screening.hard_filters) if daily_needed else screening.hard_filters
 
     # 2. Fetch snapshot
@@ -237,7 +242,7 @@ def screen(
             enriched = enrich_daily_features(
                 daily_candidates,
                 max_rows=enrich_count,
-                lookback_days=config.daily_lookback_days,
+                lookback_days=daily_lookback_days,
                 source=config.daily_source,
                 fetch_retries=config.daily_fetch_retries,
                 cache_dir=config.daily_history_cache_dir,
@@ -632,6 +637,12 @@ def _df_to_picks(df: pd.DataFrame) -> list[Pick]:
             volatility_20d_pct=_safe_float(row.get("volatility_20d_pct")),
             max_drawdown_20d_pct=_safe_float(row.get("max_drawdown_20d_pct")),
             atr_20_pct=_safe_float(row.get("atr_20_pct")),
+            drawdown_2y_pct=_safe_float(row.get("drawdown_2y_pct")),
+            days_since_high=_safe_int(row.get("days_since_high")),
+            ma20_slope_20d_pct=_safe_float(row.get("ma20_slope_20d_pct")),
+            volume_ratio_60_250=_safe_float(row.get("volume_ratio_60_250")),
+            mom20_pct=_safe_float(row.get("mom20_pct")),
+            mom60_pct=_safe_float(row.get("mom60_pct")),
             daily_quality_score=_safe_float(row.get("daily_quality_score")),
             daily_quality_flags=_safe_text(row.get("daily_quality_flags")),
             daily_source=_safe_text(row.get("daily_source")),

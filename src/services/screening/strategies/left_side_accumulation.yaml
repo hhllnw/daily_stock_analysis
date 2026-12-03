@@ -1,0 +1,68 @@
+# 左侧分批建仓观察策略。仅筛选候选，不生成或执行交易订单。
+name: left_side_accumulation
+display_name: 左侧分批建仓
+description: 基于两年回撤、下跌时间、MA20走平和长期量能收缩筛选底部观察候选；筹码、事件与组合仓位仍需单独核验。
+version: "1.0"
+category: value
+tags: [left_side, value, reversal, staged_entry]
+analysis_skills: [bottom_volume]
+style:
+  risk_profile: conservative
+  holding_period: mid_term
+  execution_style: staged_accumulation
+  market_regime: [range_bound, oversold_repair]
+  capital_profile: low_turnover
+  ui_badge: 左侧观察
+
+screening:
+  enabled: true
+  market_scope: [cn]
+  daily_lookback_days: 520
+  daily_enrich_max_candidates: 100
+  hard_filters:
+    exclude_st: true
+    exclude_star_market: true
+    exclude_bse_market: true
+    price_min: 2.0
+    down_pressure_decay_min_conditions: 3
+    down_drawdown_min_pct: 30.0
+    down_days_since_high_min: 60
+    down_ma20_slope_min_pct: -3.0
+    down_mom_decay_ratio: 0.6
+    history_days_min: 250
+    volume_ratio_60_250_max: 0.70
+  factor_weights:
+    value: 0.25
+    liquidity: 0.12
+    momentum: 0.08
+    reversal: 0.30
+    activity: 0.05
+    stability: 0.20
+  scoring_profile:
+    momentum_60d_breakdown_pct: -35.0
+    momentum_60d_breakdown_penalty_slope: 0.35
+    reversal_ideal_change_pct: -0.5
+    reversal_collapse_start_pct: -7.0
+    reversal_collapse_penalty_slope: 8.0
+    reversal_chase_start_pct: 3.0
+    rsi_oversold_bonus: 8.0
+    stability_high_volatility_pct: 55.0
+  risk_profile:
+    chase_change_pct: 5.0
+    breakdown_change_pct: -8.0
+    abnormal_volume_ratio: 5.0
+    weak_signal_score: 25.0
+  portfolio_profile:
+    max_same_bucket: 1
+    concentration_penalty: 5.0
+    buckets:
+      金融: [银行, 券商, 保险]
+      消费: [食品, 白酒, 家电, 零售, 消费]
+      周期: [煤炭, 钢铁, 有色, 化工, 航运]
+      医药: [医药, 生物, 医疗]
+      科技: [电子, 计算机, 通信, 半导体]
+  ranking_hints: |
+    这是候选观察列表，不是买入指令。
+    优先关注两年回撤充分、MA20下行斜率收敛、长期成交量收缩且近期波动不失控的公司。
+    PE/PB分位、股息历史、周期商品位置、历史筹码变化及公告风险尚未作为本筛选器的一票否决条件，需在后续尽调中确认。
+  max_output: 8

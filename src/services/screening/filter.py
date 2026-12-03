@@ -37,6 +37,16 @@ _DAILY_FILTER_DEFAULTS = {
     "max_drawdown_20d_pct_max": None,
     "atr_20_pct_min": None,
     "atr_20_pct_max": None,
+    "drawdown_2y_pct_max": None,
+    "days_since_high_min": None,
+    "ma20_slope_20d_pct_min": None,
+    "volume_ratio_60_250_max": None,
+    "down_pressure_decay_min_conditions": None,
+    "down_drawdown_min_pct": None,
+    "down_days_since_high_min": None,
+    "down_ma20_slope_min_pct": None,
+    "down_mom_decay_ratio": None,
+    "history_days_min": None,
 }
 
 
@@ -59,6 +69,18 @@ def apply_hard_filters(df: pd.DataFrame, filters: HardFilterConfig) -> pd.DataFr
                 "Missing required snapshot column for exclude_st filter: name"
             )
         mask &= ~result[name_col].str.contains(r"ST|退", na=False)
+
+    if filters.exclude_star_market:
+        code_col = _find_col(result, ["code", "代码", "symbol"])
+        if not code_col:
+            raise SnapshotFieldMissingError("Missing required snapshot column for exclude_star_market filter: code")
+        mask &= ~result[code_col].map(_is_star_code)
+
+    if filters.exclude_bse_market:
+        code_col = _find_col(result, ["code", "代码", "symbol"])
+        if not code_col:
+            raise SnapshotFieldMissingError("Missing required snapshot column for exclude_bse_market filter: code")
+        mask &= ~result[code_col].map(_is_bse_code)
 
     # Numeric filters — each is optional
     mask = _filter_min(result, mask, ["amount", "成交额"], filters.amount_min)
@@ -99,6 +121,13 @@ def apply_hard_filters(df: pd.DataFrame, filters: HardFilterConfig) -> pd.DataFr
     mask = _filter_max(result, mask, ["max_drawdown_20d_pct"], filters.max_drawdown_20d_pct_max)
     mask = _filter_min(result, mask, ["atr_20_pct"], filters.atr_20_pct_min)
     mask = _filter_max(result, mask, ["atr_20_pct"], filters.atr_20_pct_max)
+    mask = _filter_max(result, mask, ["drawdown_2y_pct"], filters.drawdown_2y_pct_max)
+    mask = _filter_min(result, mask, ["days_since_high"], filters.days_since_high_min)
+    mask = _filter_min(result, mask, ["ma20_slope_20d_pct"], filters.ma20_slope_20d_pct_min)
+    mask = _filter_max(result, mask, ["volume_ratio_60_250"], filters.volume_ratio_60_250_max)
+    mask = _filter_min(result, mask, ["daily_data_points"], filters.history_days_min)
+    if filters.down_pressure_decay_min_conditions is not None and mask.any():
+        mask &= _down_pressure_decay_mask(result, filters)
 
     return result.loc[mask].copy()
 
@@ -134,6 +163,8 @@ def check_hard_filters(snapshot: dict[str, object], filters: HardFilterConfig) -
     disabled = HardFilterConfig(exclude_st=False)
     aliases = {
         "exclude_st": ["name", "股票名称", "名称"],
+        "exclude_star_market": ["code", "代码", "symbol"],
+        "exclude_bse_market": ["code", "代码", "symbol"],
         "amount": ["amount", "成交额"],
         "price": ["price", "最新价", "现价"],
         "market_cap": ["total_mv", "总市值"],
@@ -219,6 +250,18 @@ def hard_filter_rejection_summary(
             )
         record("exclude_st", mask & ~df[name_col].str.contains(r"ST|退", na=False))
 
+    if filters.exclude_star_market:
+        code_col = _find_col(df, ["code", "代码", "symbol"])
+        if not code_col:
+            raise SnapshotFieldMissingError("Missing required snapshot column for exclude_star_market filter: code")
+        record("exclude_star_market", mask & ~df[code_col].map(_is_star_code))
+
+    if filters.exclude_bse_market:
+        code_col = _find_col(df, ["code", "代码", "symbol"])
+        if not code_col:
+            raise SnapshotFieldMissingError("Missing required snapshot column for exclude_bse_market filter: code")
+        record("exclude_bse_market", mask & ~df[code_col].map(_is_bse_code))
+
     def record_min(label: str, columns: list[str], value: float | None) -> None:
         if value is not None:
             record(label, _filter_min(df, mask, columns, value))
@@ -270,6 +313,16 @@ def hard_filter_rejection_summary(
     record_max("max_drawdown_20d_pct_max", ["max_drawdown_20d_pct"], filters.max_drawdown_20d_pct_max)
     record_min("atr_20_pct_min", ["atr_20_pct"], filters.atr_20_pct_min)
     record_max("atr_20_pct_max", ["atr_20_pct"], filters.atr_20_pct_max)
+    record_max("drawdown_2y_pct_max", ["drawdown_2y_pct"], filters.drawdown_2y_pct_max)
+    record_min("days_since_high_min", ["days_since_high"], filters.days_since_high_min)
+    record_min("ma20_slope_20d_pct_min", ["ma20_slope_20d_pct"], filters.ma20_slope_20d_pct_min)
+    record_max("volume_ratio_60_250_max", ["volume_ratio_60_250"], filters.volume_ratio_60_250_max)
+    record_min("history_days_min", ["daily_data_points"], filters.history_days_min)
+    if filters.down_pressure_decay_min_conditions is not None:
+        record(
+            "down_pressure_decay_min_conditions",
+            mask & _down_pressure_decay_mask(df, filters),
+        )
 
     return diagnostics
 
@@ -318,6 +371,18 @@ def hard_filter_waterfall(
                 "Missing required snapshot column for exclude_st filter: name"
             )
         record("exclude_st", mask & ~df[name_col].str.contains(r"ST|退", na=False), [name_col])
+
+    if filters.exclude_star_market:
+        code_col = _find_col(df, ["code", "代码", "symbol"])
+        if not code_col:
+            raise SnapshotFieldMissingError("Missing required snapshot column for exclude_star_market filter: code")
+        record("exclude_star_market", mask & ~df[code_col].map(_is_star_code), [code_col])
+
+    if filters.exclude_bse_market:
+        code_col = _find_col(df, ["code", "代码", "symbol"])
+        if not code_col:
+            raise SnapshotFieldMissingError("Missing required snapshot column for exclude_bse_market filter: code")
+        record("exclude_bse_market", mask & ~df[code_col].map(_is_bse_code), [code_col])
 
     def record_min(label: str, columns: list[str], value: float | None) -> None:
         if value is not None:
@@ -370,6 +435,17 @@ def hard_filter_waterfall(
     record_max("max_drawdown_20d_pct_max", ["max_drawdown_20d_pct"], filters.max_drawdown_20d_pct_max)
     record_min("atr_20_pct_min", ["atr_20_pct"], filters.atr_20_pct_min)
     record_max("atr_20_pct_max", ["atr_20_pct"], filters.atr_20_pct_max)
+    record_max("drawdown_2y_pct_max", ["drawdown_2y_pct"], filters.drawdown_2y_pct_max)
+    record_min("days_since_high_min", ["days_since_high"], filters.days_since_high_min)
+    record_min("ma20_slope_20d_pct_min", ["ma20_slope_20d_pct"], filters.ma20_slope_20d_pct_min)
+    record_max("volume_ratio_60_250_max", ["volume_ratio_60_250"], filters.volume_ratio_60_250_max)
+    record_min("history_days_min", ["daily_data_points"], filters.history_days_min)
+    if filters.down_pressure_decay_min_conditions is not None:
+        record(
+            "down_pressure_decay_min_conditions",
+            mask & _down_pressure_decay_mask(df, filters),
+            ["drawdown_2y_pct", "days_since_high", "ma20_slope_20d_pct", "mom20_pct", "mom60_pct"],
+        )
 
     return steps
 
@@ -401,7 +477,40 @@ def requires_daily_features(filters: HardFilterConfig) -> bool:
         filters.max_drawdown_20d_pct_max is not None,
         filters.atr_20_pct_min is not None,
         filters.atr_20_pct_max is not None,
+        filters.drawdown_2y_pct_max is not None,
+        filters.days_since_high_min is not None,
+        filters.ma20_slope_20d_pct_min is not None,
+        filters.volume_ratio_60_250_max is not None,
+        filters.down_pressure_decay_min_conditions is not None,
+        filters.history_days_min is not None,
     ])
+
+
+def _down_pressure_decay_mask(df: pd.DataFrame, filters: HardFilterConfig) -> pd.Series:
+    """Count left-side decline and stabilization signals. Author: Codex, 2026-12-03."""
+    columns = ["drawdown_2y_pct", "days_since_high", "ma20_slope_20d_pct", "mom20_pct", "mom60_pct"]
+    missing = [column for column in columns if column not in df.columns]
+    if missing:
+        raise SnapshotFieldMissingError(
+            f"Missing required daily feature columns for left-side filter: {', '.join(missing)}"
+        )
+    conditions = pd.DataFrame({
+        "drawdown": pd.to_numeric(df["drawdown_2y_pct"], errors="coerce").le(
+            -abs(float(filters.down_drawdown_min_pct or 30.0))
+        ),
+        "time": pd.to_numeric(df["days_since_high"], errors="coerce").ge(
+            int(filters.down_days_since_high_min or 60)
+        ),
+        "slope": pd.to_numeric(df["ma20_slope_20d_pct"], errors="coerce").ge(
+            float(filters.down_ma20_slope_min_pct if filters.down_ma20_slope_min_pct is not None else -3.0)
+        ),
+        "pressure": pd.to_numeric(df["mom20_pct"], errors="coerce").gt(
+            pd.to_numeric(df["mom60_pct"], errors="coerce")
+            * float(filters.down_mom_decay_ratio if filters.down_mom_decay_ratio is not None else 0.6)
+        ),
+    }, index=df.index)
+    required = int(filters.down_pressure_decay_min_conditions or 3)
+    return conditions.fillna(False).sum(axis=1).ge(max(1, min(required, 4)))
 
 
 def without_daily_filters(filters: HardFilterConfig) -> HardFilterConfig:
@@ -414,6 +523,22 @@ def _find_col(df: pd.DataFrame, candidates: list[str]) -> str | None:
         if c in df.columns:
             return c
     return None
+
+
+def _is_star_code(value: object) -> bool:
+    """Identify STAR Market codes. Author: Codex, 2026-12-03."""
+    if value is None or pd.isna(value):
+        return False
+    code = str(value).strip().split(".")[0].zfill(6)
+    return code.startswith(("688", "689"))
+
+
+def _is_bse_code(value: object) -> bool:
+    """Identify Beijing Stock Exchange codes. Author: Codex, 2026-12-03."""
+    if value is None or pd.isna(value):
+        return False
+    code = str(value).strip().split(".")[0].zfill(6)
+    return code.startswith(("4", "8", "92"))
 
 
 def _filter_min(
